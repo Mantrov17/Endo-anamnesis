@@ -14,16 +14,12 @@ import {
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Textarea } from "@/shared/ui/Textarea";
-
 import { useDailyProfileForm } from "../model/useDailyProfileForm";
-
 import {
   GlucosePointTooltip,
   type TooltipInsulin,
 } from "./GlucosePointTooltip";
-
 import { DailyProfileEntries } from "./DailyProfileEntries";
-
 import styles from "./styles.module.scss";
 
 interface DailyProfileFormProps {
@@ -58,111 +54,39 @@ const initialDraft: AddEntryDraft = {
   mealType: "breakfast",
 };
 
-/*
- * Исправленный ввод целевых диапазонов.
- *
- * Во время редактирования храним строку,
- * а не число. Поэтому можно:
- *
- * - удалить старое значение полностью;
- * - ввести 5,5 или 5.5;
- * - временно оставить "5,";
- * - исправлять любую цифру.
- *
- * В данные пациента передаём только
- * корректное числовое значение.
- */
-interface TargetRangeInputProps {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-}
-
-const formatTarget = (value: number): string => String(value).replace(".", ",");
-
-const parseTarget = (raw: string): number | null => {
-  const text = raw.trim();
-
-  if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(text)) {
-    return null;
-  }
-
-  const result = Number(text.replace(",", "."));
-
-  return Number.isFinite(result) && result >= 0 ? result : null;
-};
-
-const TargetRangeInput: React.FC<TargetRangeInputProps> = ({
-  label,
-  value,
-  onChange,
-}) => {
-  const [text, setText] = useState(() => formatTarget(value));
-
-  return (
-    <Input
-      label={label}
-      type="text"
-      inputMode="decimal"
-      autoComplete="off"
-      suffix="ммоль/л"
-      value={text}
-      onChange={(event) => {
-        const nextText = event.target.value;
-
-        setText(nextText);
-
-        const parsed = parseTarget(nextText);
-
-        if (parsed !== null && parsed !== value) {
-          onChange(parsed);
-        }
-      }}
-      onBlur={() => {
-        const parsed = parseTarget(text);
-
-        // Пустой или некорректный ввод
-        // не затирает сохранённое значение.
-        setText(formatTarget(parsed ?? value));
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-        }
-      }}
-    />
-  );
-};
-
-const INSULINS_BY_ID = new Map(
-  DAILY_PROFILE_INSULINS.map((item) => [item.id, item]),
-);
-
 const MINUTES_PER_DAY = 1440;
-
 const SVG_WIDTH = 1000;
 const SVG_HEIGHT = 294;
-
 const PLOT_LEFT = 46;
 const PLOT_RIGHT = 44;
 const PLOT_TOP = 18;
 const PLOT_BOTTOM = 34;
-
-const PLOT_HEIGHT = SVG_HEIGHT - PLOT_TOP - PLOT_BOTTOM;
 const PLOT_WIDTH = SVG_WIDTH - PLOT_LEFT - PLOT_RIGHT;
-
+const PLOT_HEIGHT = SVG_HEIGHT - PLOT_TOP - PLOT_BOTTOM;
 const MAX_GLUCOSE = 20;
+
+const INSULINS_BY_ID = new Map(
+  DAILY_PROFILE_INSULINS.map((item) => [item.id, item]),
+);
 
 const getInsulin = (name: DailyProfileInsulinName): InsulinProfileMeta =>
   INSULINS_BY_ID.get(name) ?? DAILY_PROFILE_INSULINS[0]!;
 
 const minutes = (time: string): number => {
   const [hour, minute] = time.split(":").map(Number);
-
   return Number.isFinite(hour) && Number.isFinite(minute)
     ? hour * 60 + minute
     : 0;
+};
+
+const shiftDate = (date: string, days: number): string => {
+  const value = new Date(`${date}T12:00:00`);
+  value.setDate(value.getDate() + days);
+  return [
+    value.getFullYear(),
+    String(value.getMonth() + 1).padStart(2, "0"),
+    String(value.getDate()).padStart(2, "0"),
+  ].join("-");
 };
 
 const dateOffsetDays = (date: string, target: string): number =>
@@ -173,35 +97,157 @@ const dateOffsetDays = (date: string, target: string): number =>
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
-
 const percentAt = (minute: number): string =>
   `${(minute / MINUTES_PER_DAY) * 100}%`;
-
 const xAt = (minute: number): number =>
   PLOT_LEFT + (minute / MINUTES_PER_DAY) * PLOT_WIDTH;
-
 const yAt = (value: number, max: number): number =>
   PLOT_TOP + PLOT_HEIGHT - (clamp(value, 0, max) / max) * PLOT_HEIGHT;
-
-const asNumberOrNull = (raw: string): number | null => {
-  if (!raw.trim()) return null;
-
-  const number = Number(raw.replace(",", "."));
-
-  return Number.isFinite(number) ? number : null;
-};
-
-const decimal = (number: number): string =>
-  number.toLocaleString("ru-RU", {
-    maximumFractionDigits: 2,
-  });
-
+const decimal = (value: number): string =>
+  value.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 const formatDate = (date: string): string =>
   new Date(`${date}T12:00:00`).toLocaleDateString("ru-RU", {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
+const asNumberOrNull = (raw: string): number | null => {
+  if (!raw.trim()) return null;
+  const number = Number(raw.replace(",", "."));
+  return Number.isFinite(number) ? number : null;
+};
+const entryDose = (units: number | null): string =>
+  units === null ? "— ЕД" : `${decimal(units)} ЕД`;
+
+// Числовое поле редактируется как строка: не сбрасывает 0, запятую или точку.
+interface TargetRangeInputProps {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}
+const parseTarget = (raw: string): number | null => {
+  const text = raw.trim();
+  if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(text)) return null;
+  const parsed = Number(text.replace(",", "."));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+};
+const TargetRangeInput: React.FC<TargetRangeInputProps> = ({
+  label,
+  value,
+  onChange,
+}) => {
+  const [editingText, setEditingText] = useState<string | null>(null);
+  const formatted = String(value).replace(".", ",");
+  return (
+    <Input
+      label={label}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      suffix="ммоль/л"
+      value={editingText ?? formatted}
+      onFocus={() => setEditingText(formatted)}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setEditingText(raw);
+        const parsed = parseTarget(raw);
+        if (parsed !== null && parsed !== value) onChange(parsed);
+      }}
+      onBlur={() => setEditingText(null)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+};
+
+interface GlucoseMeasurement {
+  time: string;
+  value: number;
+}
+
+const measuredGlucose = (day?: DailyProfileDay): GlucoseMeasurement[] =>
+  (day?.glucoseEntries ?? [])
+    .filter(
+      (entry): entry is typeof entry & { value: number } =>
+        entry.value !== null && Number.isFinite(entry.value),
+    )
+    .map(({ time, value }) => ({ time, value }))
+    .sort((a, b) => a.time.localeCompare(b.time));
+
+/**
+ * Уровень на границе суток — ЛИНЕЙНАЯ ИНТЕРПОЛЯЦИЯ между
+ * реальными измерениями, а НЕ новое измерение в 00:00.
+ */
+const interpolatedValue = (
+  left: GlucoseMeasurement,
+  leftMinute: number,
+  right: GlucoseMeasurement,
+  rightMinute: number,
+  midnightMinute: number,
+): number | null => {
+  if (rightMinute <= leftMinute) return null;
+  const fraction = (midnightMinute - leftMinute) / (rightMinute - leftMinute);
+  return left.value + (right.value - left.value) * fraction;
+};
+
+interface MidnightBridge {
+  leftBoundary: number | null;
+  rightBoundary: number | null;
+}
+
+const getMidnightBridges = (
+  days: DailyProfileDay[],
+  selectedDay?: DailyProfileDay | null,
+): MidnightBridge => {
+  if (!selectedDay) return { leftBoundary: null, rightBoundary: null };
+
+  // Только соседние календарные даты: не соединяем через дни без наблюдений.
+  const previousDay = days.find(
+    (day) => day.date === shiftDate(selectedDay.date, -1),
+  );
+  const nextDay = days.find(
+    (day) => day.date === shiftDate(selectedDay.date, 1),
+  );
+
+  const previous = measuredGlucose(previousDay);
+  const current = measuredGlucose(selectedDay);
+  const next = measuredGlucose(nextDay);
+
+  const previousLast = previous.at(-1);
+  const currentFirst = current[0];
+  const currentLast = current.at(-1);
+  const nextFirst = next[0];
+
+  // Вчера → сегодня: продолжаем линию с 00:00 до первого измерения сегодня.
+  const leftBoundary =
+    previousLast && currentFirst && minutes(currentFirst.time) > 0
+      ? interpolatedValue(
+          previousLast,
+          minutes(previousLast.time) - MINUTES_PER_DAY,
+          currentFirst,
+          minutes(currentFirst.time),
+          0,
+        )
+      : null;
+
+  // Сегодня → завтра: ведём линию от последнего измерения до 24:00.
+  const rightBoundary =
+    currentLast && nextFirst && minutes(currentLast.time) < MINUTES_PER_DAY
+      ? interpolatedValue(
+          currentLast,
+          minutes(currentLast.time),
+          nextFirst,
+          MINUTES_PER_DAY + minutes(nextFirst.time),
+          MINUTES_PER_DAY,
+        )
+      : null;
+
+  return { leftBoundary, rightBoundary };
+};
 
 interface DoseEvent {
   key: string;
@@ -222,19 +268,12 @@ const getDoseEvents = (
     .flatMap((day) =>
       (day.insulinEntries ?? []).flatMap((entry) => {
         const meta = getInsulin(entry.insulinName);
-
         if (meta.category !== category) return [];
-
         const start =
           dateOffsetDays(day.date, targetDate) * MINUTES_PER_DAY +
           minutes(entry.time);
-
         const end = start + meta.durationHoursMax * 60;
-
-        if (end <= 0 || start >= MINUTES_PER_DAY) {
-          return [];
-        }
-
+        if (end <= 0 || start >= MINUTES_PER_DAY) return [];
         return [
           {
             key: `${day.date}:${entry.id}`,
@@ -251,16 +290,11 @@ const getDoseEvents = (
     .sort((a, b) => a.start - b.start);
 
   const laneEnd: number[] = [];
-
   return items.map((item) => {
     const visibleStart = Math.max(0, item.start);
-
     let lane = laneEnd.findIndex((end) => end + 25 <= visibleStart);
-
     if (lane < 0) lane = laneEnd.length;
-
     laneEnd[lane] = Math.min(MINUTES_PER_DAY, item.end);
-
     return { ...item, lane };
   });
 };
@@ -271,37 +305,25 @@ const phasePosition = (
 ): React.CSSProperties | null => {
   const start = clamp(from, 0, MINUTES_PER_DAY);
   const end = clamp(to, 0, MINUTES_PER_DAY);
-
-  return end <= start
-    ? null
-    : {
-        left: percentAt(start),
-        width: percentAt(end - start),
-      };
+  if (end <= start) return null;
+  return { left: percentAt(start), width: percentAt(end - start) };
 };
 
 const insulinDescription = (dose: DoseEvent): string => {
   const { meta, entry } = dose;
-
   const duration =
     meta.durationHoursMin === undefined
       ? `до ${decimal(meta.durationHoursMax)} ч`
       : `${decimal(meta.durationHoursMin)}–${decimal(meta.durationHoursMax)} ч`;
-
   const peak =
     meta.peakHoursMin === undefined || meta.peakHoursMax === undefined
       ? "без выделенного пика"
       : `пик ${decimal(meta.peakHoursMin)}–${decimal(meta.peakHoursMax)} ч`;
-
   return (
     `${meta.label}: ${entry.units ?? "—"} ЕД; ` +
-    `введён ${dose.date} в ${entry.time}; ` +
-    `${peak}; длительность ${duration}`
+    `введён ${dose.date} в ${entry.time}; ${peak}; длительность ${duration}`
   );
 };
-
-const entryDose = (units: number | null): string =>
-  units === null ? "— ЕД" : `${decimal(units)} ЕД`;
 
 interface InsulinTimelineProps {
   label: string;
@@ -322,7 +344,6 @@ const InsulinTimeline: React.FC<InsulinTimelineProps> = ({
     61,
     (Math.max(0, ...doses.map((dose) => dose.lane)) + 1) * 58 + 4,
   );
-
   return (
     <div
       className={`${styles.timelineRow} ${
@@ -330,47 +351,34 @@ const InsulinTimeline: React.FC<InsulinTimelineProps> = ({
       }`}
     >
       <div className={styles.timelineLabel}>{label}</div>
-
       <div className={styles.timelineTrack} style={{ height: trackHeight }}>
         {doses.map((dose) => {
           const { meta, start, end, lane } = dose;
-
           const y = lane * 58;
-
           const onsetEnd = start + meta.onsetHoursMax * 60;
-
           const regularEnd =
             start + (meta.durationHoursMin ?? meta.durationHoursMax) * 60;
-
           const peakStart =
             meta.peakHoursMin === undefined
               ? undefined
               : start + meta.peakHoursMin * 60;
-
           const peakEnd =
             meta.peakHoursMax === undefined
               ? undefined
               : start + meta.peakHoursMax * 60;
-
           const onsetStyle = phasePosition(start, onsetEnd);
-
           const mainStyle = phasePosition(onsetEnd, regularEnd);
-
           const peakStyle =
             peakStart === undefined || peakEnd === undefined
               ? null
               : phasePosition(peakStart, peakEnd);
-
           const tailStyle =
             meta.durationHoursMin === undefined
               ? null
               : phasePosition(regularEnd, end);
-
           const injectionVisible = start >= 0 && start < MINUTES_PER_DAY;
-
           const at = percentAt(start);
           const title = insulinDescription(dose);
-
           const active = dose.key === selectedDoseKey;
 
           return (
@@ -380,49 +388,33 @@ const InsulinTimeline: React.FC<InsulinTimelineProps> = ({
                   className={styles.insulinMain}
                   aria-hidden="true"
                   title={title}
-                  style={{
-                    ...mainStyle,
-                    top: y + 34,
-                  }}
+                  style={{ ...mainStyle, top: y + 34 }}
                 />
               )}
-
               {tailStyle && (
                 <span
                   className={styles.insulinResidual}
                   aria-hidden="true"
                   title={title}
-                  style={{
-                    ...tailStyle,
-                    top: y + 34,
-                  }}
+                  style={{ ...tailStyle, top: y + 34 }}
                 />
               )}
-
               {peakStyle && (
                 <span
                   className={styles.insulinPeak}
                   aria-hidden="true"
                   title={title}
-                  style={{
-                    ...peakStyle,
-                    top: y + 34,
-                  }}
+                  style={{ ...peakStyle, top: y + 34 }}
                 />
               )}
-
               {onsetStyle && (
                 <span
                   className={styles.insulinOnset}
                   aria-hidden="true"
                   title={title}
-                  style={{
-                    ...onsetStyle,
-                    top: y + 41,
-                  }}
+                  style={{ ...onsetStyle, top: y + 41 }}
                 />
               )}
-
               {injectionVisible ? (
                 <>
                   <span
@@ -434,7 +426,6 @@ const InsulinTimeline: React.FC<InsulinTimelineProps> = ({
                   >
                     {entryDose(dose.entry.units)}
                   </span>
-
                   <button
                     type="button"
                     title={title}
@@ -443,10 +434,7 @@ const InsulinTimeline: React.FC<InsulinTimelineProps> = ({
                     className={`${styles.injectionDot} ${
                       active ? styles.injectionDotSelected : ""
                     }`}
-                    style={{
-                      left: at,
-                      top: y + 32,
-                    }}
+                    style={{ left: at, top: y + 32 }}
                     onClick={() => onSelectDose(active ? null : dose.key)}
                   />
                 </>
@@ -457,10 +445,7 @@ const InsulinTimeline: React.FC<InsulinTimelineProps> = ({
                   title={title}
                   aria-label={`Продолжение с предыдущего дня. ${title}`}
                   aria-pressed={active}
-                  style={{
-                    left: 0,
-                    top: y + 23,
-                  }}
+                  style={{ left: 0, top: y + 23 }}
                   onClick={() => onSelectDose(active ? null : dose.key)}
                 >
                   ↤
@@ -469,7 +454,6 @@ const InsulinTimeline: React.FC<InsulinTimelineProps> = ({
             </React.Fragment>
           );
         })}
-
         {!doses.length && (
           <span className={styles.emptyTrack}>Нет введений</span>
         )}
@@ -500,29 +484,25 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
     deleteInsulinEntry,
     deleteMealEntry,
     handleSubmit,
-  } = useDailyProfileForm({
-    patientId,
-    initialDays,
-    onSuccess,
-  });
+  } = useDailyProfileForm({ patientId, initialDays, onSuccess });
 
   const [isAddOpen, setIsAddOpen] = useState(false);
-
   const [draft, setDraft] = useState<AddEntryDraft>(initialDraft);
-
   const [selectedGlucoseId, setSelectedGlucoseId] = useState<string | null>(
     null,
   );
-
   const [selectedDoseKey, setSelectedDoseKey] = useState<string | null>(null);
 
   const graphLayersRef = useRef<HTMLDivElement>(null);
-
   const glucoseSvgRef = useRef<SVGSVGElement>(null);
-
   const mealTrackRef = useRef<HTMLDivElement>(null);
-
   const unifiedCursorRef = useRef<HTMLDivElement>(null);
+
+  // НОВОЕ: находим значения в соседние календарные дни и точку пересечения полуночи.
+  const midnightBridges = useMemo(
+    () => getMidnightBridges(days, selectedDay),
+    [days, selectedDay],
+  );
 
   const points = useMemo(() => {
     const entries = (selectedDay?.glucoseEntries ?? [])
@@ -534,10 +514,10 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
       MAX_GLUCOSE,
       patientTargets.postMealMax,
       ...entries.map((entry) => entry.value ?? 0),
+      midnightBridges.leftBoundary ?? 0,
+      midnightBridges.rightBoundary ?? 0,
     );
-
     const maxY = Math.ceil(max / 2) * 2;
-
     return {
       maxY,
       data: entries.map((entry) => ({
@@ -546,13 +526,12 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
         y: yAt(entry.value ?? 0, maxY),
       })),
     };
-  }, [selectedDay, patientTargets.postMealMax]);
+  }, [selectedDay, patientTargets.postMealMax, midnightBridges]);
 
   const basalDoses = useMemo(
     () => (selectedDay ? getDoseEvents(days, selectedDay.date, "basal") : []),
     [days, selectedDay],
   );
-
   const bolusDoses = useMemo(
     () => (selectedDay ? getDoseEvents(days, selectedDay.date, "bolus") : []),
     [days, selectedDay],
@@ -561,18 +540,13 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
   const selectedPoint = points.data.find(
     (point) => point.entry.id === selectedGlucoseId,
   );
-
   const selectedDose = [...basalDoses, ...bolusDoses].find(
     (item) => item.key === selectedDoseKey,
   );
 
   const tooltipInsulins = useMemo<TooltipInsulin[]>(() => {
-    if (!selectedPoint) {
-      return [];
-    }
-
+    if (!selectedPoint) return [];
     const at = minutes(selectedPoint.entry.time);
-
     return [...basalDoses, ...bolusDoses]
       .filter((dose) => dose.start <= at && dose.end >= at)
       .sort((a, b) => b.start - a.start)
@@ -586,66 +560,44 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
       }));
   }, [selectedPoint, basalDoses, bolusDoses]);
 
-  /*
-   * Общая вертикальная пунктирная линия.
-   *
-   * Координаты обновляются через ref,
-   * без setState внутри useLayoutEffect.
-   */
+  // Один курсор через глюкозу, инсулин и питание, без React setState в эффекте.
   useLayoutEffect(() => {
-    if (!selectedPoint) {
-      return;
-    }
-
+    if (!selectedPoint) return;
     const layers = graphLayersRef.current;
     const svg = glucoseSvgRef.current;
     const meal = mealTrackRef.current;
     const cursor = unifiedCursorRef.current;
-
-    if (!layers || !svg || !meal || !cursor) {
-      return;
-    }
+    if (!layers || !svg || !meal || !cursor) return;
 
     const measure = () => {
       const containerRect = layers.getBoundingClientRect();
-
       const svgRect = svg.getBoundingClientRect();
-
       const mealRect = meal.getBoundingClientRect();
-
       const left =
         svgRect.left -
         containerRect.left +
         (selectedPoint.x / SVG_WIDTH) * svgRect.width;
-
       const top =
         svgRect.top -
         containerRect.top +
         (selectedPoint.y / SVG_HEIGHT) * svgRect.height;
-
       const height = Math.max(0, mealRect.bottom - containerRect.top - top);
-
       cursor.style.left = `${left}px`;
       cursor.style.top = `${top}px`;
       cursor.style.height = `${height}px`;
     };
 
     measure();
-
     const observer =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(measure)
         : null;
-
     observer?.observe(layers);
     observer?.observe(svg);
     observer?.observe(meal);
-
     window.addEventListener("resize", measure);
-
     return () => {
       observer?.disconnect();
-
       window.removeEventListener("resize", measure);
     };
   }, [
@@ -661,30 +613,38 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
   }
 
   const yHypo = yAt(patientTargets.hypoThreshold, points.maxY);
-
   const yMin = yAt(patientTargets.fastingMin, points.maxY);
-
   const yMax = yAt(patientTargets.fastingMax, points.maxY);
-
   const yMeal = yAt(patientTargets.postMealMax, points.maxY);
+
+  // НОВОЕ: формируем только ВИДИМУЮ часть линии, переходящей через полночь.
+  // Не добавляем синтетические измерения в данные и не рисуем на них кружки.
+  const firstPoint = points.data[0];
+  const lastPoint = points.data.at(-1);
+  const leftContinuation =
+    firstPoint && midnightBridges.leftBoundary !== null
+      ? `M ${xAt(0)} ${yAt(midnightBridges.leftBoundary, points.maxY)} ` +
+        `L ${firstPoint.x} ${firstPoint.y}`
+      : null;
+  const rightContinuation =
+    lastPoint && midnightBridges.rightBoundary !== null
+      ? `M ${lastPoint.x} ${lastPoint.y} ` +
+        `L ${xAt(MINUTES_PER_DAY)} ` +
+        `${yAt(midnightBridges.rightBoundary, points.maxY)}`
+      : null;
 
   const submitDraft = () => {
     if (!draft.addGlucose && !draft.addInsulin && !draft.addMeal) {
       window.alert("Выберите хотя бы один тип записи.");
       return;
     }
-
     if (!draft.time) {
       window.alert("Укажите время записи.");
       return;
     }
-
     const glucoseValue = asNumberOrNull(draft.glucoseValue);
-
     const insulinUnits = asNumberOrNull(draft.insulinUnits);
-
     const breadUnits = asNumberOrNull(draft.breadUnits);
-
     if (
       (draft.addGlucose && (glucoseValue === null || glucoseValue < 0)) ||
       (draft.addInsulin && (insulinUnits === null || insulinUnits <= 0)) ||
@@ -693,7 +653,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
       window.alert("Заполните выбранные числовые поля корректными значениями.");
       return;
     }
-
     addLinkedEntries({
       time: draft.time,
       addGlucose: draft.addGlucose,
@@ -708,19 +667,12 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
       mealType: draft.mealType,
       mealNote: "",
     });
-
     setIsAddOpen(false);
-
-    setDraft({
-      ...initialDraft,
-      time: draft.time,
-    });
+    setDraft({ ...initialDraft, time: draft.time });
   };
 
   return (
     <form className={styles.form} onSubmit={handleSubmit}>
-      {/* Дата и автосохранение */}
-
       <div className={styles.topToolbar}>
         <div className={styles.dateNavigator}>
           <Button
@@ -735,23 +687,19 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
           >
             ‹
           </Button>
-
           <div className={styles.currentDateCard}>
             <strong>{formatDate(selectedDay.date)}</strong>
-
             <input
               type="date"
               aria-label="Выбрать дату"
               value={selectedDay.date}
               onChange={(event) => {
                 updateSelectedDate(event.target.value);
-
                 setSelectedGlucoseId(null);
                 setSelectedDoseKey(null);
               }}
             />
           </div>
-
           <Button
             type="button"
             variant="secondary"
@@ -765,7 +713,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
             ›
           </Button>
         </div>
-
         <span
           className={`${styles.saveStatus} ${
             autoSaveStatus === "error" ? styles.saveError : ""
@@ -782,15 +729,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                 : "Автосохранение включено"}
         </span>
       </div>
-
-      {/*
-       * Целевые диапазоны пациента.
-       *
-       * Поля используют локальный строковый ввод.
-       * При смене даты значения не сбрасываются.
-       * Ключ patientId обеспечивает отдельное
-       * состояние ввода для каждого пациента.
-       */}
 
       <details className={styles.targetsCard}>
         <summary
@@ -815,69 +753,42 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
             для пациента
           </span>
         </summary>
-
         <div className={styles.targetsGrid}>
           <TargetRangeInput
             key={`${patientId}-hypo`}
             label="Гипогликемия"
             value={patientTargets.hypoThreshold}
-            onChange={(value) =>
-              updateTargets({
-                hypoThreshold: value,
-              })
-            }
+            onChange={(value) => updateTargets({ hypoThreshold: value })}
           />
-
           <TargetRangeInput
             key={`${patientId}-min`}
             label="Нижняя цель"
             value={patientTargets.fastingMin}
-            onChange={(value) =>
-              updateTargets({
-                fastingMin: value,
-              })
-            }
+            onChange={(value) => updateTargets({ fastingMin: value })}
           />
-
           <TargetRangeInput
             key={`${patientId}-max`}
             label="Верхняя цель"
             value={patientTargets.fastingMax}
-            onChange={(value) =>
-              updateTargets({
-                fastingMax: value,
-              })
-            }
+            onChange={(value) => updateTargets({ fastingMax: value })}
           />
-
           <TargetRangeInput
             key={`${patientId}-meal`}
             label="После еды — верхний предел"
             value={patientTargets.postMealMax}
-            onChange={(value) =>
-              updateTargets({
-                postMealMax: value,
-              })
-            }
+            onChange={(value) => updateTargets({ postMealMax: value })}
           />
         </div>
       </details>
 
-      {/* Единый суточный график */}
-
       <section className={styles.profileCard}>
         <h3>Суточный профиль: глюкоза, инсулин и питание</h3>
-
         <div className={styles.legend}>
           <span className={styles.legendGlucose}>● Глюкоза</span>
-
           <span className={styles.legendBasal}>● Базальный</span>
-
           <span className={styles.legendBolus}>● Болюсный</span>
-
           <span className={styles.legendMeal}>● ХЕ</span>
         </div>
-
         <div
           className={styles.phasesLegend}
           aria-label="Обозначения фаз действия инсулина"
@@ -886,22 +797,18 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
             <i className={styles.legendInjection} />
             Введение
           </span>
-
           <span>
             <i className={styles.legendOnset} />
             До начала действия
           </span>
-
           <span>
             <i className={styles.legendDuration} />
             Действие
           </span>
-
           <span>
             <i className={styles.legendPeak} />
             Пик
           </span>
-
           <span>
             <i className={styles.legendResidual} />
             Остаточное действие
@@ -917,8 +824,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                 className={styles.chartSvg}
                 aria-label="График глюкозы по времени суток"
               >
-                {/* Цветовые зоны */}
-
                 <rect
                   x={PLOT_LEFT}
                   y={yMeal}
@@ -926,7 +831,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   height={Math.max(0, yMax - yMeal)}
                   className={styles.zonePostMeal}
                 />
-
                 <rect
                   x={PLOT_LEFT}
                   y={yMax}
@@ -934,7 +838,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   height={Math.max(0, yMin - yMax)}
                   className={styles.zoneTarget}
                 />
-
                 <rect
                   x={PLOT_LEFT}
                   y={yHypo}
@@ -942,8 +845,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   height={Math.max(0, SVG_HEIGHT - PLOT_BOTTOM - yHypo)}
                   className={styles.zoneHypo}
                 />
-
-                {/* Горизонтальная сетка */}
 
                 {Array.from(
                   { length: 6 },
@@ -957,7 +858,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                       y2={yAt(value, points.maxY)}
                       className={styles.gridLine}
                     />
-
                     <text
                       x={PLOT_LEFT - 10}
                       y={yAt(value, points.maxY) + 4}
@@ -968,9 +868,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                     </text>
                   </g>
                 ))}
-
-                {/* Вертикальная сетка времени */}
-
                 {DAILY_PROFILE_HOURS.map((hour) => (
                   <line
                     key={hour}
@@ -981,9 +878,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                     className={styles.gridLineVertical}
                   />
                 ))}
-
-                {/* Значения целевых диапазонов */}
-
                 {[
                   patientTargets.postMealMax,
                   patientTargets.fastingMax,
@@ -1001,8 +895,18 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   </text>
                 ))}
 
-                {/* Линия измерений */}
+                {/* НОВОЕ: полупрозрачный пунктир с предыдущего дня. */}
+                {leftContinuation && (
+                  <path
+                    d={leftContinuation}
+                    className={styles.glucosePath}
+                    opacity={0.55}
+                    strokeDasharray="4 7"
+                    aria-hidden="true"
+                  />
+                )}
 
+                {/* Реально измеренные значения текущего дня, как раньше. */}
                 {points.data.length > 1 && (
                   <path
                     d={points.data
@@ -1015,7 +919,16 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   />
                 )}
 
-                {/* Точки глюкозы */}
+                {/* НОВОЕ: продолжение линии к полуночи следующего дня. */}
+                {rightContinuation && (
+                  <path
+                    d={rightContinuation}
+                    className={styles.glucosePath}
+                    opacity={0.55}
+                    strokeDasharray="4 7"
+                    aria-hidden="true"
+                  />
+                )}
 
                 {points.data.map((point) => (
                   <g key={point.entry.id}>
@@ -1033,18 +946,13 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                         )
                       }
                       onKeyDown={(event) => {
-                        if (event.key !== "Enter" && event.key !== " ") {
-                          return;
-                        }
-
+                        if (event.key !== "Enter" && event.key !== " ") return;
                         event.preventDefault();
-
                         setSelectedGlucoseId((current) =>
                           current === point.entry.id ? null : point.entry.id,
                         );
                       }}
                     />
-
                     <text
                       x={point.x}
                       y={point.y - 13}
@@ -1056,9 +964,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   </g>
                 ))}
               </svg>
-
-              {/* Компактная карточка глюкозы */}
-
               {selectedPoint && (
                 <GlucosePointTooltip
                   time={selectedPoint.entry.time}
@@ -1072,8 +977,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
               )}
             </div>
 
-            {/* Инсулиновые полосы */}
-
             <div className={styles.timelineSection}>
               <InsulinTimeline
                 label="Базальный инсулин"
@@ -1082,7 +985,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                 selectedDoseKey={selectedDoseKey}
                 onSelectDose={setSelectedDoseKey}
               />
-
               <InsulinTimeline
                 label="Болюсный инсулин"
                 category="bolus"
@@ -1090,12 +992,8 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                 selectedDoseKey={selectedDoseKey}
                 onSelectDose={setSelectedDoseKey}
               />
-
-              {/* Питание */}
-
               <div className={styles.timelineRow}>
                 <div className={styles.timelineLabel}>Питание / ХЕ</div>
-
                 <div
                   ref={mealTrackRef}
                   className={styles.timelineTrack}
@@ -1105,31 +1003,23 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                     <div
                       key={meal.id}
                       className={styles.mealMarker}
-                      style={{
-                        left: percentAt(minutes(meal.time)),
-                      }}
+                      style={{ left: percentAt(minutes(meal.time)) }}
                       title={`${meal.time}: ${
                         DAILY_PROFILE_MEAL_TYPE_LABELS[meal.mealType]
                       }, ${meal.breadUnits ?? "—"} ХЕ`}
                     >
                       <span className={styles.mealMarkerDot} />
-
                       <strong>{meal.breadUnits ?? "—"} ХЕ</strong>
-
                       <small>
                         {DAILY_PROFILE_MEAL_TYPE_LABELS[meal.mealType]}
                       </small>
                     </div>
                   ))}
-
                   {!selectedDay.mealEntries.length && (
                     <span className={styles.emptyTrack}>Нет приёмов пищи</span>
                   )}
                 </div>
               </div>
-
-              {/* Общая шкала времени */}
-
               <div className={styles.timelineAxis}>
                 <div className={styles.timelineAxisLabels}>
                   {DAILY_PROFILE_HOURS.map((hour) => (
@@ -1137,13 +1027,9 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   ))}
                 </div>
               </div>
-
-              {/* Выбранное введение */}
-
               {selectedDose && (
                 <div className={styles.selectedDoseInfo} role="status">
                   <span>{insulinDescription(selectedDose)}</span>
-
                   <button
                     type="button"
                     aria-label="Закрыть информацию"
@@ -1154,9 +1040,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                 </div>
               )}
             </div>
-
-            {/* Единая пунктирная линия */}
-
             {selectedPoint && (
               <div
                 ref={unifiedCursorRef}
@@ -1166,14 +1049,17 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
             )}
           </div>
         </div>
+        {(leftContinuation || rightContinuation) && (
+          <p style={{ margin: "7px 0 0", fontSize: 11, color: "#6c8088" }}>
+            Бледный пунктир у границы суток — соединение измерений соседних
+            дней; значение в 00:00 рассчитано, а не измерено.
+          </p>
+        )}
       </section>
-
-      {/* Добавление и журнал записей */}
 
       <section className={styles.entriesCard}>
         <div className={styles.entriesHeader}>
           <h3>Записи за {formatDate(selectedDay.date)}</h3>
-
           <button
             type="button"
             className={styles.addButton}
@@ -1183,7 +1069,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
             {isAddOpen ? "×" : "+"}
           </button>
         </div>
-
         {isAddOpen && (
           <div className={styles.addPanel}>
             <div className={styles.addPanelTopRow}>
@@ -1198,7 +1083,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   }))
                 }
               />
-
               <div className={styles.entryTypeSelector}>
                 {(
                   [
@@ -1218,20 +1102,15 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                         }))
                       }
                     />
-
                     {label}
                   </label>
                 ))}
               </div>
             </div>
-
             <div className={styles.addBlocks}>
-              {/* Глюкоза */}
-
               {draft.addGlucose && (
                 <div className={styles.addBlock}>
                   <h4>Глюкоза</h4>
-
                   <Input
                     label="Значение"
                     type="number"
@@ -1247,7 +1126,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                       }))
                     }
                   />
-
                   <Textarea
                     label="Комментарий"
                     rows={2}
@@ -1262,16 +1140,11 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   />
                 </div>
               )}
-
-              {/* Инсулин */}
-
               {draft.addInsulin && (
                 <div className={styles.addBlock}>
                   <h4>Инсулин</h4>
-
                   <label className={styles.selectField}>
                     <span>Препарат</span>
-
                     <select
                       value={draft.insulinName}
                       onChange={(event) =>
@@ -1291,7 +1164,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                           </option>
                         ))}
                       </optgroup>
-
                       <optgroup label="Болюсные">
                         {DAILY_PROFILE_INSULINS.filter(
                           (item) => item.category === "bolus",
@@ -1303,7 +1175,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                       </optgroup>
                     </select>
                   </label>
-
                   <Input
                     label="Доза"
                     type="number"
@@ -1321,16 +1192,11 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                   />
                 </div>
               )}
-
-              {/* Питание */}
-
               {draft.addMeal && (
                 <div className={styles.addBlock}>
                   <h4>Питание</h4>
-
                   <label className={styles.selectField}>
                     <span>Приём пищи</span>
-
                     <select
                       value={draft.mealType}
                       onChange={(event) =>
@@ -1349,7 +1215,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                       )}
                     </select>
                   </label>
-
                   <Input
                     label="Хлебные единицы"
                     type="number"
@@ -1368,7 +1233,6 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
                 </div>
               )}
             </div>
-
             <div className={styles.addPanelActions}>
               <Button
                 type="button"
@@ -1377,16 +1241,12 @@ export const DailyProfileForm: React.FC<DailyProfileFormProps> = ({
               >
                 Отмена
               </Button>
-
               <Button type="button" onClick={submitDraft}>
                 Добавить запись
               </Button>
             </div>
           </div>
         )}
-
-        {/* Компактный журнал с редактированием */}
-
         <DailyProfileEntries
           key={selectedDay.id}
           day={selectedDay}
