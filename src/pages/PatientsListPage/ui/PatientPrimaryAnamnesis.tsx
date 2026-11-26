@@ -15,20 +15,12 @@ interface PatientPrimaryAnamnesisProps {
 
   onOpen: (patientId: string) => void;
 
-  onOpenGlycemicProfile: (patientId: string) => void;
-
   onOpenDailyProfile: (patientId: string) => void;
 }
 
 export const PatientPrimaryAnamnesis: React.FC<
   PatientPrimaryAnamnesisProps
-> = ({
-  patientId,
-  primaryAnamnesis,
-  onOpen,
-  onOpenGlycemicProfile,
-  onOpenDailyProfile,
-}) => {
+> = ({ patientId, primaryAnamnesis, onOpen, onOpenDailyProfile }) => {
   return (
     <div className={`${styles.anamnesesSection} ${styles.primarySection}`}>
       <div className={styles.anamnesesHeader}>
@@ -73,17 +65,6 @@ export const PatientPrimaryAnamnesis: React.FC<
             {primaryAnamnesis
               ? "Открыть первичный анамнез"
               : "Заполнить первичный анамнез"}
-          </Button>
-
-          <Button
-            variant="secondary"
-            onClick={(event) => {
-              event.stopPropagation();
-
-              onOpenGlycemicProfile(patientId);
-            }}
-          >
-            Гликемический профиль
           </Button>
 
           <Button

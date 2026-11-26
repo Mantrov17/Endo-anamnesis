@@ -39,7 +39,6 @@ export const PatientsListPage: React.FC = () => {
     handleDeletePatient,
 
     handleOpenPrimaryAnamnesis,
-    handleOpenGlycemicProfile,
     handleOpenDailyProfile,
 
     handleAddDiary,
@@ -117,7 +116,6 @@ export const PatientsListPage: React.FC = () => {
                 onEditPatient={handleEditPatient}
                 onDeletePatient={handleDeletePatient}
                 onOpenPrimaryAnamnesis={handleOpenPrimaryAnamnesis}
-                onOpenGlycemicProfile={handleOpenGlycemicProfile}
                 onOpenDailyProfile={handleOpenDailyProfile}
                 onAddDiary={handleAddDiary}
                 onEditDiary={handleEditDiary}

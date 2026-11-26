@@ -274,10 +274,6 @@ export const usePatientsList = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleOpenGlycemicProfile = (patientId: string) => {
-    navigate(`/patient/${patientId}/glycemic-profile`);
-  };
-
   return {
     patients,
     filteredPatients,
@@ -302,7 +298,6 @@ export const usePatientsList = () => {
     handleDeletePatient,
 
     handleOpenPrimaryAnamnesis,
-    handleOpenGlycemicProfile,
     handleOpenDailyProfile,
 
     handleAddDiary,

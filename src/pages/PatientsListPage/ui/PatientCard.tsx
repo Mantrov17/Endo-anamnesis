@@ -34,8 +34,6 @@ interface PatientCardProps {
 
   onOpenPrimaryAnamnesis: (patientId: string) => void;
 
-  onOpenGlycemicProfile: (patientId: string) => void;
-
   onOpenDailyProfile: (patientId: string) => void;
 
   onAddDiary: (patientId: string) => void;
@@ -83,7 +81,6 @@ export const PatientCard: React.FC<PatientCardProps> = ({
   onEditPatient,
   onDeletePatient,
   onOpenPrimaryAnamnesis,
-  onOpenGlycemicProfile,
   onOpenDailyProfile,
   onAddDiary,
   onEditDiary,
@@ -228,7 +225,6 @@ export const PatientCard: React.FC<PatientCardProps> = ({
             patientId={patient.id}
             primaryAnamnesis={patient.primaryAnamnesis}
             onOpen={onOpenPrimaryAnamnesis}
-            onOpenGlycemicProfile={onOpenGlycemicProfile}
             onOpenDailyProfile={onOpenDailyProfile}
           />
 

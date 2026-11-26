@@ -1,1 +1,0 @@
-export { GlycemicProfilePage } from "./GlycemicProfilePage";
